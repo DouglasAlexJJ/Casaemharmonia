@@ -157,6 +157,9 @@ export type MonthlyPlan = {
   reserveContribution: number;
   investmentContribution: number;
   plannedBillsAndDebts: number;
+  otherIncome: number;
+  manualExpenses: number;
+  actualReserveContributions: number;
   remaining: number;
   deficit: number;
   allowances: Record<Profile, number>;
@@ -395,6 +398,16 @@ export function calculateMonthlyPlan(data: HouseholdData, month: string): Monthl
   const settings = normalizeFinancialSettings(data.financialSettings);
   const monthDeposits = uniqueMonthlyDeposits(data.deposits).filter((deposit) => deposit.month === month);
   const actualDeposits = monthDeposits.reduce((sum, deposit) => sum + deposit.amount, 0);
+  const monthTransactions = data.transactions.filter((transaction) => transaction.date.slice(0, 7) === month);
+  const otherIncome = monthTransactions
+    .filter((transaction) => transaction.type === "income")
+    .reduce((sum, transaction) => sum + transaction.amount, 0);
+  const manualExpenses = monthTransactions
+    .filter((transaction) => transaction.type === "expense")
+    .reduce((sum, transaction) => sum + transaction.amount, 0);
+  const actualReserveContributions = data.reserveContributions
+    .filter((contribution) => contribution.month === month)
+    .reduce((sum, contribution) => sum + contribution.amount, 0);
   const missingDeposits = PROFILES.filter((profile) => !monthDeposits.some((deposit) => deposit.profile === profile));
   const baseSalaryTotal = PROFILES.reduce((sum, profile) => sum + settings.baseSalaries[profile], 0);
   const reserveContribution = baseSalaryTotal * settings.reservePercent / 100;
@@ -409,7 +422,8 @@ export function calculateMonthlyPlan(data: HouseholdData, month: string): Monthl
     return sum + (payment?.amount ?? estimatedPayment);
   }, 0);
   const plannedBillsAndDebts = billForecast + debtForecast;
-  const remaining = actualDeposits - investmentContribution - plannedBillsAndDebts;
+  // A sugestão de reserva não é uma saída automática: só deduzimos os aportes realmente lançados.
+  const remaining = actualDeposits + otherIncome - investmentContribution - plannedBillsAndDebts - manualExpenses - actualReserveContributions;
   const available = Math.max(0, remaining);
   const allowances = {
     "Douglas Alexander": available * settings.allowancePercentages["Douglas Alexander"] / 100,
@@ -424,6 +438,9 @@ export function calculateMonthlyPlan(data: HouseholdData, month: string): Monthl
     reserveContribution,
     investmentContribution,
     plannedBillsAndDebts,
+    otherIncome,
+    manualExpenses,
+    actualReserveContributions,
     remaining,
     deficit: Math.max(0, -remaining),
     allowances,
