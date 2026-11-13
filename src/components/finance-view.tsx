@@ -10,6 +10,7 @@ import {
   ReserveContribution,
   Transaction,
   TransactionType,
+  normalizeTransactionType,
   monthKey,
 } from "@/lib/household";
 import Icon from "@/components/icon";
@@ -50,7 +51,7 @@ function formatMoney(value: number) {
 function monthlyLedgerRows(data: HouseholdData, key: string, uid = ""): LedgerRow[] {
   const transactions = data.transactions
     .filter((item) => item.date.slice(0, 7) === key)
-    .map((item): LedgerRow => ({ kind: "transaction", id: item.id, date: item.date, label: item.description, category: item.category, amount: Number(item.amount) || 0, direction: item.type, source: item, editable: true }));
+    .map((item): LedgerRow => ({ kind: "transaction", id: item.id, date: item.date, label: item.description, category: item.category, amount: Number(item.amount) || 0, direction: normalizeTransactionType(item.type), source: item, editable: true }));
   const deposits = data.deposits
     .filter((item) => item.month === key)
     .map((item): LedgerRow => ({ kind: "deposit", id: item.id, date: item.receivedOn, label: `Pagamento recebido · ${item.profile.split(" ")[0]}`, category: "Salário recebido", amount: Number(item.amount) || 0, direction: "income", source: item, editable: item.uid === uid }));

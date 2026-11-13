@@ -22,6 +22,10 @@ export type Transaction = {
   createdByUid: string;
 };
 
+export function normalizeTransactionType(value: unknown): TransactionType {
+  return value === "income" ? "income" : "expense";
+}
+
 export type TaskDefinition = {
   id: string;
   title: string;
@@ -400,10 +404,10 @@ export function calculateMonthlyPlan(data: HouseholdData, month: string): Monthl
   const actualDeposits = monthDeposits.reduce((sum, deposit) => sum + deposit.amount, 0);
   const monthTransactions = data.transactions.filter((transaction) => transaction.date.slice(0, 7) === month);
   const otherIncome = monthTransactions
-    .filter((transaction) => transaction.type === "income")
+    .filter((transaction) => normalizeTransactionType(transaction.type) === "income")
     .reduce((sum, transaction) => sum + transaction.amount, 0);
   const manualExpenses = monthTransactions
-    .filter((transaction) => transaction.type === "expense")
+    .filter((transaction) => normalizeTransactionType(transaction.type) === "expense")
     .reduce((sum, transaction) => sum + transaction.amount, 0);
   const actualReserveContributions = data.reserveContributions
     .filter((contribution) => contribution.month === month)
