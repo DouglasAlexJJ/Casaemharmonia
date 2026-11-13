@@ -47,35 +47,38 @@ function formatMoney(value: number) {
   return currency.format(value);
 }
 
-function monthlyOutflows(data: HouseholdData, key: string) {
+function monthlyLedgerRows(data: HouseholdData, key: string, uid = ""): LedgerRow[] {
   const transactions = data.transactions
-    .filter((item) => item.type === "expense" && item.date.slice(0, 7) === key)
-    .reduce((sum, item) => sum + item.amount, 0);
+    .filter((item) => item.date.slice(0, 7) === key)
+    .map((item): LedgerRow => ({ kind: "transaction", id: item.id, date: item.date, label: item.description, category: item.category, amount: Number(item.amount) || 0, direction: item.type, source: item, editable: true }));
+  const deposits = data.deposits
+    .filter((item) => item.month === key)
+    .map((item): LedgerRow => ({ kind: "deposit", id: item.id, date: item.receivedOn, label: `Pagamento recebido · ${item.profile.split(" ")[0]}`, category: "Salário recebido", amount: Number(item.amount) || 0, direction: "income", source: item, editable: item.uid === uid }));
+  const reserves = data.reserveContributions
+    .filter((item) => item.month === key)
+    .map((item): LedgerRow => ({ kind: "reserve", id: item.id, date: item.depositedOn, label: `Aporte para reserva · saldo no banco ${formatMoney(item.bankBalance)}`, category: "Reserva de emergência", amount: Number(item.amount) || 0, direction: "expense", source: item, editable: item.recordedByUid === uid }));
   const bills = data.billPayments
     .filter((item) => item.month === key && data.bills.some((bill) => bill.id === item.billId))
-    .reduce((sum, item) => sum + item.amount, 0);
+    .map((item): LedgerRow => {
+      const bill = data.bills.find((candidate) => candidate.id === item.billId);
+      return { kind: "bill", id: item.id, date: item.paidOn, label: bill?.name ?? "Pagamento de conta", category: item.category ?? bill?.category ?? "Contas", amount: Number(item.amount) || 0, direction: "expense", source: item, editable: true };
+    });
   const debts = data.debtPayments
     .filter((item) => item.month === key && data.sharedDebts.some((debt) => debt.id === item.debtId))
-    .reduce((sum, item) => sum + item.amount, 0);
-  const reserve = data.reserveContributions.filter((item) => item.month === key).reduce((sum, item) => sum + item.amount, 0);
-  return transactions + bills + debts + reserve;
+    .map((item): LedgerRow => ({ kind: "debt", id: item.id, date: item.paidOn, label: data.sharedDebts.find((debt) => debt.id === item.debtId)?.name ?? "Pagamento de dívida", category: "Dívidas", amount: Number(item.amount) || 0, direction: "expense", source: item, editable: true }));
+  return [...transactions, ...deposits, ...reserves, ...bills, ...debts].sort((a, b) => b.date.localeCompare(a.date));
+}
+
+function sumLedgerRows(rows: LedgerRow[]) {
+  return rows.reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
+}
+
+function monthlyOutflows(data: HouseholdData, key: string) {
+  return sumLedgerRows(monthlyLedgerRows(data, key).filter((row) => row.direction === "expense"));
 }
 
 function categoryOutflows(data: HouseholdData, key: string, category: string) {
-  const transactions = data.transactions
-    .filter((item) => item.type === "expense" && item.date.slice(0, 7) === key && item.category === category)
-    .reduce((sum, item) => sum + item.amount, 0);
-  const billIds = new Set(data.bills.filter((bill) => bill.category === category).map((bill) => bill.id));
-  const bills = data.billPayments
-    .filter((item) => item.month === key && data.bills.some((bill) => bill.id === item.billId) && (item.category === category || (!item.category && billIds.has(item.billId))))
-    .reduce((sum, item) => sum + item.amount, 0);
-  const debts = category === "Dívidas"
-    ? data.debtPayments.filter((item) => item.month === key && data.sharedDebts.some((debt) => debt.id === item.debtId)).reduce((sum, item) => sum + item.amount, 0)
-    : 0;
-  const reserve = category === "Reserva de emergência"
-    ? data.reserveContributions.filter((item) => item.month === key).reduce((sum, item) => sum + item.amount, 0)
-    : 0;
-  return transactions + bills + debts + reserve;
+  return sumLedgerRows(monthlyLedgerRows(data, key).filter((row) => row.direction === "expense" && row.category === category));
 }
 
 function formatDay(value: string) {
@@ -232,17 +235,15 @@ export default function FinanceView({
   const [ledgerEditing, setLedgerEditing] = useState<LedgerRow | null>(null);
   const [ledgerDraft, setLedgerDraft] = useState({ amount: "", date: "", label: "", category: "", bankBalance: "" });
   const currentMonth = monthKey(month);
-  const monthTransactions = useMemo(
-    () => data.transactions.filter((item) => item.date.slice(0, 7) === currentMonth),
-    [data.transactions, currentMonth],
-  );
-  const monthDeposits = data.deposits.filter((item) => item.month === currentMonth);
-  const incomeTransactions = monthTransactions.filter((item) => item.type === "income");
-  const expenseTransactions = monthTransactions.filter((item) => item.type === "expense");
-  const billPaymentsThisMonth = data.billPayments.filter((item) => item.month === currentMonth && data.bills.some((bill) => bill.id === item.billId));
-  const debtPaymentsThisMonth = data.debtPayments.filter((item) => item.month === currentMonth && data.sharedDebts.some((debt) => debt.id === item.debtId));
-  const income = incomeTransactions.reduce((sum, item) => sum + item.amount, 0) + monthDeposits.reduce((sum, item) => sum + item.amount, 0);
-  const expenses = monthlyOutflows(data, currentMonth);
+  const ledgerRows = useMemo(() => monthlyLedgerRows(data, currentMonth, uid), [data, currentMonth, uid]);
+  const monthDeposits = ledgerRows.filter((row) => row.kind === "deposit");
+  const incomeTransactions = ledgerRows.filter((row) => row.kind === "transaction" && row.direction === "income");
+  const expenseTransactions = ledgerRows.filter((row) => row.kind === "transaction" && row.direction === "expense");
+  const billPaymentsThisMonth = ledgerRows.filter((row) => row.kind === "bill");
+  const debtPaymentsThisMonth = ledgerRows.filter((row) => row.kind === "debt");
+  const reserveContributionsThisMonth = ledgerRows.filter((row) => row.kind === "reserve");
+  const income = sumLedgerRows(ledgerRows.filter((row) => row.direction === "income"));
+  const expenses = sumLedgerRows(ledgerRows.filter((row) => row.direction === "expense"));
   const balance = income - expenses;
   const categorySpending = data.categories.map((category, index) => ({
     category,
@@ -269,13 +270,6 @@ export default function FinanceView({
   }).filter((row) => row.budget > 0).sort((a, b) => b.spent / b.budget - a.spent / a.budget);
   const overBudget = budgetRows.find((row) => row.spent > row.budget);
   const nearBudget = budgetRows.find((row) => row.spent <= row.budget && row.spent / row.budget >= 0.8);
-  const ledgerRows: LedgerRow[] = [
-    ...monthTransactions.map((item): LedgerRow => ({ kind: "transaction", id: item.id, date: item.date, label: item.description, category: item.category, amount: item.amount, direction: item.type, source: item, editable: true })),
-    ...monthDeposits.map((item): LedgerRow => ({ kind: "deposit", id: item.id, date: item.receivedOn, label: `Pagamento recebido · ${item.profile.split(" ")[0]}`, category: "Salário recebido", amount: item.amount, direction: "income", source: item, editable: item.uid === uid })),
-    ...data.reserveContributions.filter((item) => item.month === currentMonth).map((item): LedgerRow => ({ kind: "reserve", id: item.id, date: item.depositedOn, label: `Aporte para reserva · saldo no banco ${formatMoney(item.bankBalance)}`, category: "Reserva de emergência", amount: item.amount, direction: "expense", source: item, editable: item.recordedByUid === uid })),
-    ...billPaymentsThisMonth.map((item): LedgerRow => ({ kind: "bill", id: item.id, date: item.paidOn, label: data.bills.find((bill) => bill.id === item.billId)?.name ?? "Pagamento de conta (cadastro removido)", category: item.category ?? "Contas", amount: item.amount, direction: "expense", source: item, editable: true })),
-    ...debtPaymentsThisMonth.map((item): LedgerRow => ({ kind: "debt", id: item.id, date: item.paidOn, label: data.sharedDebts.find((debt) => debt.id === item.debtId)?.name ?? "Pagamento de dívida", category: "Dívidas", amount: item.amount, direction: "expense", source: item, editable: true })),
-  ].sort((a, b) => b.date.localeCompare(a.date));
   const trend = Array.from({ length: 6 }, (_, index) => {
     const date = new Date(month.getFullYear(), month.getMonth() - 5 + index, 1);
     const key = monthKey(date);
@@ -365,7 +359,7 @@ export default function FinanceView({
 
       <section className="summary-grid" aria-label="Resumo mensal">
         <article className="summary-card income-card"><div className="summary-top"><span>Entradas</span><span className="summary-icon income-icon"><Icon name="arrowDown" size={16} /></span></div><strong>{formatMoney(income)}</strong><small>{monthDeposits.length} depósitos · {incomeTransactions.length} outras entradas</small></article>
-        <article className="summary-card expense-card"><div className="summary-top"><span>Saídas e aportes reais</span><span className="summary-icon expense-icon"><Icon name="arrowUp" size={16} /></span></div><strong>{formatMoney(expenses)}</strong><small>{expenseTransactions.length} despesas · {billPaymentsThisMonth.length + debtPaymentsThisMonth.length} contas/parcelas · {data.reserveContributions.filter((item) => item.month === currentMonth).length} aportes</small></article>
+        <article className="summary-card expense-card"><div className="summary-top"><span>Saídas e aportes reais</span><span className="summary-icon expense-icon"><Icon name="arrowUp" size={16} /></span></div><strong>{formatMoney(expenses)}</strong><small>{expenseTransactions.length} despesas · {billPaymentsThisMonth.length + debtPaymentsThisMonth.length} contas/parcelas · {reserveContributionsThisMonth.length} aportes</small></article>
         <article className="summary-card balance-card"><div className="summary-top"><span>Saldo do mês</span><span className="summary-icon balance-icon"><Icon name="layers" size={16} /></span></div><strong className={balance < 0 ? "negative-value" : ""}>{formatMoney(balance)}</strong><small>{balance >= 0 ? "Entradas menos saídas registradas" : "As saídas passaram das entradas"}</small></article>
       </section>
 
