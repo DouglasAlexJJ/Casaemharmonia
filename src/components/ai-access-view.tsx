@@ -6,7 +6,7 @@ type TokenInfo = {
   tokenId: string;
   label: string;
   scopes: string[];
-  expiresAt: string;
+  expiresAt: string | null;
   revokedAt: string | null;
   lastUsedAt: string | null;
 };
@@ -69,7 +69,7 @@ export default function AiAccessView() {
     try {
       const data = await api("/api/ai/tokens", {
         method: "POST",
-        body: JSON.stringify({ label: "Meu Muse", expiresInDays: 90 }),
+        body: JSON.stringify({ label: "Meu Muse" }),
       });
       setNewToken(data.token);
       await load();
@@ -108,11 +108,11 @@ export default function AiAccessView() {
         <h2>Token da minha IA</h2>
         <p className="dash-empty">
           Cada um gera o seu, logado com o próprio Google, e entrega só pro seu Muse pelo canal
-          seguro. Nunca é seu login/senha. Expira em 90 dias e dá pra revogar na hora. O privado
+          seguro. Nunca é seu login/senha. Sem validade, dá pra revogar na hora. O privado
           continua só seu: o token da Bruna não alcança seu privado, e vice-versa.
         </p>
         <button className="button button-primary" onClick={() => void createToken()}>
-          Gerar token (90 dias)
+          Gerar token
         </button>
         {newToken && (
           <p>
@@ -126,7 +126,7 @@ export default function AiAccessView() {
             <article key={t.tokenId} className="dash-note">
               <div className="dash-note-main">
                 <p>
-                  {t.label} · expira {t.expiresAt.slice(0, 10)}
+                  {t.label} · {t.expiresAt ? `expira ${t.expiresAt.slice(0, 10)}` : "sem validade"}
                   {t.revokedAt ? " · REVOGADO" : ""}
                   {t.lastUsedAt ? ` · último uso ${t.lastUsedAt.slice(0, 10)}` : " · nunca usado"}
                 </p>

@@ -10,10 +10,9 @@ export async function POST(req: Request) {
     const member = await requireMember(req);
     const body = await req.json().catch(() => ({}));
     const label = typeof body.label === "string" && body.label.trim() ? body.label.trim().slice(0, 60) : "Muse";
-    const days = Math.min(180, Math.max(1, Number(body.expiresInDays) || 90));
     const tokenId = randomUUID().replace(/-/g, "").slice(0, 24);
     const secret = newTokenSecret();
-    const expiresAt = new Date(Date.now() + days * 86400000).toISOString();
+    const expiresAt = null; // sem validade: revogável a qualquer momento
     await householdRef().collection("aiTokens").doc(tokenId).set({
       ownerUid: member.uid, profile: member.profile, label,
       scopes: validateScopes(body.scopes), secretHash: sha256(secret),

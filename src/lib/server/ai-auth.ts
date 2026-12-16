@@ -24,7 +24,7 @@ export async function requireMember(req: Request): Promise<Member> {
 // Token da IA: cai_<tokenId>.<segredo>. No Firestore fica só o hash do segredo.
 export async function requireAiToken(req: Request, scope: AiScope): Promise<AiToken> {
   const header = req.headers.get("authorization") ?? "";
-  const raw = header.startsWith("Bearer ") ? header.slice(7) : "";
+  const raw = (header.startsWith("Bearer ") ? header.slice(7) : "").trim();
   const match = /^cai_([A-Za-z0-9_-]{8,64})\.([A-Za-z0-9_-]{32,})$/.exec(raw);
   if (!match) throw new HttpError(401, "token inválido");
   const [, tokenId, secret] = match;
