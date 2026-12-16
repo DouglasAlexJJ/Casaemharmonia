@@ -21,6 +21,7 @@ import {
   FinancialSettings,
   HouseholdData,
   HouseholdMember,
+  HouseNote,
   MonthlyDeposit,
   PrivateEntry,
   Profile,
@@ -99,7 +100,8 @@ export function subscribeHouseholdData(
   return onSnapshot(sharedCollection(), (snapshot) => {
     const docs: SharedDocument[] = snapshot.docs.map((item) => ({ ...item.data(), docId: item.id } as SharedDocument));
     const config = docs.find((item) => item.docId === "settings");
-    const transactions = withoutDocId<Transaction>(docs.filter((item) => item.type === "transaction"));
+    const transactions = withoutDocId<Transaction>(docs.filter((item) => item.type === "transaction"))
+      .map((t) => ({ ...t, type: ((t as unknown as { transactionType?: string }).transactionType === "income" ? "income" : "expense") as Transaction["type"] }));
     const bills = withoutDocId<RecurringBill>(docs.filter((item) => item.type === "bill"));
     const billPayments = withoutDocId<BillPayment>(docs.filter((item) => item.type === "billPayment"));
     const sharedDebts = withoutDocId<SharedDebt>(docs.filter((item) => item.type === "sharedDebt"));
@@ -107,6 +109,8 @@ export function subscribeHouseholdData(
     const deposits = uniqueMonthlyDeposits(docs.filter((item) => item.type === "deposit")
       .map(({ docId, ...item }) => ({ ...item, id: docId }) as MonthlyDeposit));
     const reserveContributions = withoutDocId<ReserveContribution>(docs.filter((item) => item.type === "reserveContribution"));
+    const notes = withoutDocId<HouseNote>(docs.filter((item) => item.type === "houseNote"))
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
     const completions: HouseholdData["completions"] = {};
     for (const item of docs.filter((docValue) => docValue.type === "taskCompletions")) {
       const items = item.items && typeof item.items === "object" ? item.items as Record<string, CompletionRecord> : {};
@@ -121,6 +125,7 @@ export function subscribeHouseholdData(
       debtPayments,
       deposits,
       reserveContributions,
+      notes,
       completions,
       taskDefinitions: Array.isArray(config?.taskDefinitions) ? config.taskDefinitions as TaskDefinition[] : defaults.taskDefinitions,
       categories: Array.isArray(config?.categories) ? config.categories as string[] : defaults.categories,
@@ -198,7 +203,7 @@ export async function saveTransaction(transaction: Transaction): Promise<void> {
       ? settingsSnapshot.data().categories as string[]
       : DEFAULT_CATEGORIES;
     const categories = [...new Set([...existingCategories, transaction.category])];
-    firestoreTransaction.set(transactionRef, { ...transaction, type: "transaction" });
+    firestoreTransaction.set(transactionRef, { ...transaction, type: "transaction", transactionType: transaction.type });
     const financialSettings = normalizeFinancialSettings(settingsSnapshot.exists() ? settingsSnapshot.data().financialSettings : DEFAULT_FINANCIAL_SETTINGS);
     firestoreTransaction.set(settingsRef, { type: "settings", financialSettings, categories }, { merge: true });
   });
@@ -349,13 +354,14 @@ export async function importSharedBackup(data: HouseholdData, uid: string): Prom
   const ownDeposits = uniqueMonthlyDeposits(data.deposits.filter((item) => item.uid === uid));
   const operations: Array<{ id: string; value: Record<string, unknown> }> = [
     { id: "settings", value: { type: "settings", categories: data.categories, budgets: data.budgets, financialSettings: normalizeFinancialSettings(data.financialSettings), taskDefinitions: data.taskDefinitions } },
-    ...data.transactions.map((item) => ({ id: `transaction_${item.id}`, value: { ...item, type: "transaction" } })),
+    ...data.transactions.map((item) => ({ id: `transaction_${item.id}`, value: { ...item, type: "transaction", transactionType: item.type } })),
     ...data.bills.map((item) => ({ id: `bill_${item.id}`, value: { ...item, type: "bill" } })),
     ...data.billPayments.map((item) => ({ id: `billPayment_${item.id}`, value: { ...item, type: "billPayment" } })),
     ...data.sharedDebts.map((item) => ({ id: `sharedDebt_${item.id}`, value: { ...item, type: "sharedDebt" } })),
     ...data.debtPayments.map((item) => ({ id: `debtPayment_${item.id}`, value: { ...item, type: "debtPayment" } })),
     ...ownDeposits.map((item) => ({ id: depositDocumentId(item), value: { ...item, type: "deposit" } })),
     ...data.reserveContributions.map((item) => ({ id: `reserveContribution_${item.id}`, value: { ...item, type: "reserveContribution" } })),
+    ...(data.notes ?? []).map((item) => ({ id: `houseNote_${item.id}`, value: { ...item, type: "houseNote" } })),
   ];
   const completionsByMonth = new Map<string, Record<string, CompletionRecord>>();
   for (const [key, value] of Object.entries(data.completions)) {
@@ -373,4 +379,12 @@ export async function importSharedBackup(data: HouseholdData, uid: string): Prom
     for (const operation of operations.slice(start, start + 400)) batch.set(sharedRef(operation.id), operation.value, { merge: true });
     await batch.commit();
   }
+}
+
+export async function saveHouseNote(note: HouseNote): Promise<void> {
+  await setDoc(sharedRef(`houseNote_${note.id}`), { ...note, type: "houseNote" });
+}
+
+export async function deleteHouseNote(id: string): Promise<void> {
+  await deleteDoc(sharedRef(`houseNote_${id}`));
 }

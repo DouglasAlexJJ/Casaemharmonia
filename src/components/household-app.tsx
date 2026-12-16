@@ -2,10 +2,12 @@
 
 import { ChangeEvent, useEffect, useRef, useState } from "react";
 import { browserLocalPersistence, getRedirectResult, onAuthStateChanged, setPersistence, signOut, type User } from "firebase/auth";
+import DashboardView from "@/components/dashboard-view";
 import FinanceView from "@/components/finance-view";
 import FinancePlanningView from "@/components/finance-planning-view";
 import PrivateFinanceView from "@/components/private-finance-view";
 import TasksView from "@/components/tasks-view";
+import AiAccessView from "@/components/ai-access-view";
 import Icon from "@/components/icon";
 import { getFirebaseServices, isFirebaseConfigured, signInWithGoogle } from "@/lib/firebase";
 import {
@@ -14,6 +16,7 @@ import {
   FinancialSettings,
   HouseholdData,
   HouseholdMember,
+  HouseNote,
   MonthlyDeposit,
   PrivateEntry,
   Profile,
@@ -30,6 +33,7 @@ import {
   deleteBill,
   deleteBillPayment,
   deleteDebtPayment,
+  deleteHouseNote,
   deleteMonthlyDeposit,
   deletePrivateEntry,
   deleteReserveContribution,
@@ -40,6 +44,7 @@ import {
   saveBillPayment,
   saveBudgets,
   saveDebtPayment,
+  saveHouseNote,
   saveHouseholdSettings,
   saveMonthlyDeposit,
   saveReserveContribution,
@@ -55,7 +60,7 @@ import {
 } from "@/lib/firestore-repository";
 
 const LEGACY_STORAGE_KEY = "casa-em-harmonia:data:v1";
-type Section = "finance" | "planning" | "private" | "tasks";
+type Section = "home" | "finance" | "planning" | "private" | "tasks" | "ai";
 type NewTransaction = Omit<Transaction, "id" | "createdBy" | "createdByUid">;
 
 function makeId() {
@@ -97,7 +102,7 @@ function MembershipScreen({ uid, active, onCopy, onSignOut }: { uid: string; act
 }
 
 export default function HouseholdApp() {
-  const [section, setSection] = useState<Section>("finance");
+  const [section, setSection] = useState<Section>("home");
   const [data, setData] = useState<HouseholdData>(createInitialData);
   const [privateEntries, setPrivateEntries] = useState<PrivateEntry[]>([]);
   const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1, 12));
@@ -145,7 +150,7 @@ export default function HouseholdApp() {
           setData(createInitialData());
           setLegacyData(null);
           setDataLoading(false);
-          setSection("finance");
+          setSection("home");
         }
         setUser(nextUser);
         setAuthLoading(false);
@@ -251,7 +256,7 @@ export default function HouseholdApp() {
     setAccessError("");
     try {
       await signOut(services.auth);
-      setSection("finance");
+      setSection("home");
     } catch (error) {
       setToast(friendlyError(error));
     }
@@ -261,6 +266,16 @@ export default function HouseholdApp() {
     if (!member || !user) return;
     const transaction: Transaction = { ...draft, id: makeId(), createdBy: member.profile, createdByUid: user.uid };
     notifyWrite(saveTransaction(transaction), "Lançamento sincronizado com a casa.");
+  }
+
+  function addNote(text: string) {
+    if (!member || !user) return;
+    const note: HouseNote = {
+      id: makeId(), text, kind: "note",
+      createdBy: member.profile, createdByUid: user.uid,
+      origin: member.profile.split(" ")[0], createdAt: new Date().toISOString(),
+    };
+    notifyWrite(saveHouseNote(note), "Recado postado no feed da casa.");
   }
 
   function updateBudgets(budgets: Record<string, number>, categories: string[]) {
@@ -367,19 +382,20 @@ export default function HouseholdApp() {
 
   const profile = member.profile;
   const selectedMonth = currentMonth;
-  const sectionLabel: Record<Section, string> = { finance: "Finanças", planning: "Configurações", private: "Minha área privada", tasks: "Tarefas da casa" };
+  const sectionLabel: Record<Section, string> = { home: "Painel da casa", finance: "Finanças", planning: "Configurações", private: "Minha área privada", tasks: "Tarefas da casa", ai: "Acesso da minha IA" };
   const setPlanningMonth = (value: string) => setMonth(monthAsDate(value));
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <a className="brand-lockup" href="#inicio" onClick={(event) => { event.preventDefault(); setSection("finance"); }} aria-label="Tarefas e Financeiro B&D, início"><span className="brand-mark"><Icon name="home" size={23} strokeWidth={1.65} /></span><span className="brand-name brand-name-product"><strong>Tarefas e Financeiro B&amp;D</strong><small>Douglas &amp; Bruna</small></span></a>
+        <a className="brand-lockup" href="#inicio" onClick={(event) => { event.preventDefault(); setSection("home"); }} aria-label="Tarefas e Financeiro B&D, início"><span className="brand-mark"><Icon name="home" size={23} strokeWidth={1.65} /></span><span className="brand-name brand-name-product"><strong>Tarefas e Financeiro B&amp;D</strong><small>Douglas &amp; Bruna</small></span></a>
         <div className="sidebar-section-label">ESPAÇO DA CASA</div>
         <nav className="side-navigation" aria-label="Navegação principal">
+          <button className={section === "home" ? "nav-item active" : "nav-item"} onClick={() => setSection("home")}><span className="nav-icon"><Icon name="home" size={18} /></span><span>Painel da casa</span>{section === "home" && <i className="nav-active-indicator" />}</button>
           <button className={section === "finance" ? "nav-item active" : "nav-item"} onClick={() => setSection("finance")}><span className="nav-icon"><Icon name="wallet" size={18} /></span><span>Finanças</span>{section === "finance" && <i className="nav-active-indicator" />}</button>
           <button className={section === "planning" ? "nav-item active" : "nav-item"} onClick={() => setSection("planning")}><span className="nav-icon"><Icon name="target" size={18} /></span><span>Configurações</span>{section === "planning" && <i className="nav-active-indicator" />}</button>
           <button className={section === "private" ? "nav-item active" : "nav-item"} onClick={() => setSection("private")}><span className="nav-icon"><Icon name="lock" size={17} /></span><span>Minha área privada</span>{section === "private" && <i className="nav-active-indicator" />}</button>
-          <button className={section === "tasks" ? "nav-item active" : "nav-item"} onClick={() => setSection("tasks")}><span className="nav-icon"><Icon name="check" size={19} /></span><span>Tarefas da casa</span>{section === "tasks" && <i className="nav-active-indicator" />}</button>
+          <button className={section === "tasks" ? "nav-item active" : "nav-item"} onClick={() => setSection("tasks")}><span className="nav-icon"><Icon name="check" size={19} /></span><span>Tarefas da casa</span>{section === "tasks" && <i className="nav-active-indicator" />}</button><button className={section === "ai" ? "nav-item active" : "nav-item"} onClick={() => setSection("ai")}><span className="nav-icon"><Icon name="shield" size={18} /></span><span>Minha IA</span>{section === "ai" && <i className="nav-active-indicator" />}</button>
         </nav>
         <div className="sidebar-spacer" />
         <div className="sidebar-message"><span className="sidebar-message-icon"><Icon name="heart" size={16} /></span><p>Uma casa feita<br />de pequenos <strong>cuidados.</strong></p></div>
@@ -393,11 +409,13 @@ export default function HouseholdApp() {
           <div className="topbar-left"><span className="breadcrumb-home"><Icon name="home" size={14} /></span><span className="breadcrumb-separator">/</span><span>{sectionLabel[section]}</span></div>
           <div className="topbar-actions"><span className="local-status"><span className="status-dot" /> Sincronizado na nuvem</span><button className="backup-button" onClick={exportBackup} title="Baixar backup dos dados compartilhados; a área privada é excluída"><Icon name="download" size={16} /><span>Backup compartilhado</span></button><button className="backup-button import-button" onClick={() => fileInput.current?.click()} title="Mesclar backup compartilhado no Firestore"><Icon name="upload" size={16} /><span>Importar</span></button><input className="visually-hidden" ref={fileInput} type="file" accept="application/json,.json" onChange={importBackup} /><span className="top-profile-selector"><span className={`avatar tiny ${profile === "Bruna Toth" ? "avatar-bruna" : ""}`}>{profile === "Douglas Alexander" ? "D" : "B"}</span><strong>{profile.split(" ")[0]}</strong></span></div>
         </header>
-        <nav className="mobile-navigation" aria-label="Navegação principal"><button className={section === "finance" ? "mobile-nav-item active" : "mobile-nav-item"} onClick={() => setSection("finance")}><Icon name="wallet" size={17} />Finanças</button><button className={section === "planning" ? "mobile-nav-item active" : "mobile-nav-item"} onClick={() => setSection("planning")}><Icon name="target" size={17} />Config.</button><button className={section === "private" ? "mobile-nav-item active" : "mobile-nav-item"} onClick={() => setSection("private")}><Icon name="lock" size={16} />Privado</button><button className={section === "tasks" ? "mobile-nav-item active" : "mobile-nav-item"} onClick={() => setSection("tasks")}><Icon name="check" size={17} />Tarefas</button></nav>
+        <nav className="mobile-navigation" aria-label="Navegação principal"><button className={section === "home" ? "mobile-nav-item active" : "mobile-nav-item"} onClick={() => setSection("home")}><Icon name="home" size={17} />Painel</button><button className={section === "finance" ? "mobile-nav-item active" : "mobile-nav-item"} onClick={() => setSection("finance")}><Icon name="wallet" size={17} />Finanças</button><button className={section === "planning" ? "mobile-nav-item active" : "mobile-nav-item"} onClick={() => setSection("planning")}><Icon name="target" size={17} />Config.</button><button className={section === "private" ? "mobile-nav-item active" : "mobile-nav-item"} onClick={() => setSection("private")}><Icon name="lock" size={16} />Privado</button><button className={section === "tasks" ? "mobile-nav-item active" : "mobile-nav-item"} onClick={() => setSection("tasks")}><Icon name="check" size={17} />Tarefas</button><button className={section === "ai" ? "mobile-nav-item active" : "mobile-nav-item"} onClick={() => setSection("ai")}><Icon name="shield" size={17} />IA</button></nav>
         {legacyData && <div className="legacy-import-banner"><span><strong>Encontramos uma cópia antiga neste navegador.</strong> Ela só será enviada à nuvem se vocês escolherem importar; dados privados não entram no processo.</span><button className="button button-soft" disabled={legacyImportBusy} onClick={importLegacyData}>{legacyImportBusy ? "Importando…" : "Mesclar cópia antiga"}</button><button className="text-action" onClick={() => setLegacyData(null)}>Agora não</button></div>}
+        {section === "home" && <DashboardView data={data} privateEntries={privateEntries} profile={profile} uid={user.uid} month={month} onMonthChange={setMonth} onDeleteTransaction={(id: string) => notifyWrite(deleteTransaction(id), "Lançamento apagado.")} onDeleteNote={(id: string) => notifyWrite(deleteHouseNote(id), "Recado apagado.")} onAddNote={addNote} onToggleTask={(key: string) => updateTask(key, profile)} onGoFinance={() => setSection("finance")} onGoTasks={() => setSection("tasks")} />}
         {section === "finance" && <FinanceView data={data} profile={profile} uid={user.uid} month={month} onMonthChange={setMonth} onCreateTransaction={createTransaction} onSaveTransaction={(transaction: Transaction) => notifyWrite(saveTransaction(transaction), "Lançamento atualizado no extrato.")} onDeleteTransaction={(id: string) => notifyWrite(deleteTransaction(id), "Lançamento removido do extrato.")} onSaveDeposit={updateDeposit} onDeleteDeposit={removeDeposit} onSaveReserveContribution={updateReserveContribution} onDeleteReserveContribution={removeReserveContribution} onSaveBillPayment={(payment: BillPayment) => notifyWrite(saveBillPayment(payment), "Pagamento da conta atualizado.")} onDeleteBillPayment={(id: string) => notifyWrite(deleteBillPayment(id), "Pagamento da conta removido.")} onSaveDebtPayment={(payment: DebtPayment) => notifyWrite(saveDebtPayment(payment), "Lançamento da dívida atualizado.")} onDeleteDebtPayment={(id: string) => notifyWrite(deleteDebtPayment(id), "Lançamento da dívida removido e saldo recomposto.")} onSaveBudgets={updateBudgets} />}
         {section === "planning" && <FinancePlanningView data={data} month={selectedMonth} profile={profile} uid={user.uid} onChangeMonth={setPlanningMonth} onSaveSettings={updateSettings} onSaveDeposit={updateDeposit} onDeleteDeposit={removeDeposit} onSaveReserveContribution={updateReserveContribution} onDeleteReserveContribution={removeReserveContribution} onSaveBill={(bill: RecurringBill) => notifyWrite(saveBill(bill), "Conta da casa sincronizada.")} onDeleteBill={(id: string) => notifyWrite(deleteBill(id), "Conta removida.")} onSaveBillPayment={(payment: BillPayment) => notifyWrite(saveBillPayment(payment), "Pagamento da conta registrado.")} onDeleteBillPayment={(id: string) => notifyWrite(deleteBillPayment(id), "Pagamento cancelado; a conta continua cadastrada.")} onSaveDebt={(debt: SharedDebt) => notifyWrite(saveSharedDebt(debt), "Dívida compartilhada sincronizada.")} onDeleteDebt={(id: string) => notifyWrite(deleteSharedDebt(id), "Dívida removida.")} onSaveDebtPayment={(payment: DebtPayment) => notifyWrite(saveDebtPayment(payment), "Parcela compartilhada registrada.")} onDeleteDebtPayment={(id: string) => notifyWrite(deleteDebtPayment(id), "Lançamento da dívida removido e saldo recomposto.")} onGoPrivate={() => setSection("private")} />}
         {section === "private" && <PrivateFinanceView data={data} entries={privateEntries} month={selectedMonth} profile={profile} onChangeMonth={setPlanningMonth} onSaveEntry={savePrivate} onDeleteEntry={(id: string) => user && notifyWrite(deletePrivateEntry(user.uid, id), "Registro removido da sua área privada.")} onSaveDebtPayment={payPrivateDebt} />}
+        {section === "ai" && <AiAccessView />}
         {section === "tasks" && <TasksView data={data} profile={profile} onToggle={updateTask} onSaveTasks={saveTasks} />}
       </main>
       {toast && <div className="toast-message" role="status"><span className="toast-check"><Icon name="check" size={14} /></span>{toast}</div>}

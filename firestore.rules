@@ -23,7 +23,8 @@ service cloud.firestore {
         'debtPayment',
         'deposit',
         'reserveContribution',
-        'taskCompletions'
+        'taskCompletions',
+        'houseNote'
       ];
     }
 
@@ -67,6 +68,18 @@ service cloud.firestore {
       );
     }
 
+    function validHouseNote(data, householdId) {
+      return data.type != 'houseNote' || (
+        data.text is string
+        && data.text.size() > 0
+        && data.text.size() <= 500
+        && data.kind in ['note', 'reminder']
+        && data.createdByUid == request.auth.uid
+        && data.createdBy == get(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid)).data.profile
+        && data.createdAt is string
+      );
+    }
+
     function depositMatchesMember(data, householdId) {
       return data.uid == request.auth.uid
         && data.profile == get(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid)).data.profile;
@@ -94,6 +107,7 @@ service cloud.firestore {
         && validSharedType(request.resource.data)
         && validSettings(request.resource.data)
         && validReserveContribution(request.resource.data)
+        && validHouseNote(request.resource.data, householdId)
         && (request.resource.data.type != 'deposit' || depositMatchesMember(request.resource.data, householdId))
         && (request.resource.data.type != 'reserveContribution' || reserveContributionMatchesMember(request.resource.data, householdId));
 
@@ -102,11 +116,14 @@ service cloud.firestore {
         && request.resource.data.type == resource.data.type
         && validSettings(request.resource.data)
         && validReserveContribution(request.resource.data)
+        && resource.data.type != 'houseNote'
         && (resource.data.type != 'deposit' || depositMatchesMember(request.resource.data, householdId))
         && (resource.data.type != 'reserveContribution' || reserveContributionMatchesMember(resource.data, householdId))
         && (resource.data.type != 'reserveContribution' || reserveContributionMatchesMember(request.resource.data, householdId));
 
       allow delete: if isHouseholdMember(householdId)
+        // Lançamento/recado só quem criou apaga (desfazer do dono, inclusive via IA dele).
+        && (!(resource.data.type in ['transaction', 'houseNote']) || resource.data.createdByUid == request.auth.uid)
         && (resource.data.type != 'deposit' || depositMatchesMember(resource.data, householdId))
         && (resource.data.type != 'reserveContribution' || reserveContributionMatchesMember(resource.data, householdId));
     }
@@ -116,6 +133,11 @@ service cloud.firestore {
         && request.auth.uid == userId
         && isHouseholdMember('casaemharmonia');
     }
+
+    // Tokens/auditoria das IAs: só o servidor (Admin SDK) acessa.
+    // Lançamentos e recados da IA entram em shared/privado pelo servidor.
+    match /households/{householdId}/aiTokens/{docId} { allow read, write: if false; }
+    match /households/{householdId}/aiAudit/{docId} { allow read, write: if false; }
 
     // Qualquer documento fora dos caminhos explicitamente permitidos fica inacessível.
     match /{document=**} {

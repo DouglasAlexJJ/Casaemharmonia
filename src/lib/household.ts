@@ -9,7 +9,7 @@ export type TaskFrequency =
   | "couple"
   | "custom";
 export type TaskTimePeriod = "morning" | "afternoon" | "night" | "free";
-export type CompletionRecord = { by: Profile; uid: string; completedAt: string };
+export type CompletionRecord = { by: Profile; uid: string; completedAt: string; origin?: string; viaAi?: boolean };
 
 export type Transaction = {
   id: string;
@@ -20,6 +20,25 @@ export type Transaction = {
   category: string;
   createdBy: Profile;
   createdByUid: string;
+  /** De quem é o lançamento no painel: a casa ou uma pessoa. */
+  attributedTo?: Profile | "Casa";
+  /** Origem legível, ex.: "Muse do Douglas" ou "manual". */
+  origin?: string;
+  viaAi?: boolean;
+  aiTokenId?: string;
+  recordedAt?: string;
+};
+
+export type HouseNote = {
+  id: string;
+  text: string;
+  kind: "note" | "reminder";
+  createdBy: Profile;
+  createdByUid: string;
+  origin?: string;
+  viaAi?: boolean;
+  aiTokenId?: string;
+  createdAt: string;
 };
 
 export function normalizeTransactionType(value: unknown): TransactionType {
@@ -120,6 +139,7 @@ export type HouseholdData = {
   debtPayments: DebtPayment[];
   deposits: MonthlyDeposit[];
   reserveContributions: ReserveContribution[];
+  notes: HouseNote[];
 };
 
 export function depositDocumentId(deposit: Pick<MonthlyDeposit, "id">): string {
@@ -134,7 +154,7 @@ export function uniqueMonthlyDeposits(deposits: MonthlyDeposit[]): MonthlyDeposi
 
 export type PrivateEntry = {
   id: string;
-  kind: "expense" | "debt";
+  kind: "expense" | "debt" | "income";
   title: string;
   amount?: number;
   month?: string;
@@ -145,6 +165,10 @@ export type PrivateEntry = {
   dueDate?: string;
   note?: string;
   payments?: Record<string, number>;
+  origin?: string;
+  viaAi?: boolean;
+  aiTokenId?: string;
+  recordedAt?: string;
 };
 
 export type HouseholdMember = {
@@ -251,6 +275,7 @@ export function createInitialData(): HouseholdData {
     debtPayments: [],
     deposits: [],
     reserveContributions: [],
+    notes: [],
   };
 }
 
@@ -480,5 +505,6 @@ export function safeImportedData(value: unknown): HouseholdData | null {
     deposits: uniqueMonthlyDeposits(Array.isArray(candidate.deposits) ? candidate.deposits as MonthlyDeposit[] : []),
     reserveContributions: Array.isArray(candidate.reserveContributions) ? candidate.reserveContributions as ReserveContribution[] : [],
     transactions: candidate.transactions as Transaction[],
+    notes: Array.isArray(candidate.notes) ? candidate.notes as HouseNote[] : [],
   };
 }
